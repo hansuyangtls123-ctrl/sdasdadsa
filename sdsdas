@@ -1,0 +1,93 @@
+--[[
+    Rivals Ultimate Integration - Delta Optimized (Final Edition)
+    - 삭제 항목: 관리자 탐지, 월뱅, Orbit
+    - 유지 항목: 안티치트, 사일런트 에임, 레이지봇, 인피니티 점프, 스카이박스
+]]
+
+-- [0. 즉시 실행: 안티치트 무력화]
+u.global("rex_init", function()
+    local mt = u.metatable(game)
+    local old_namecall = mt.__namecall
+    u.hookmetamethod(mt, "__namecall", function(self, ...)
+        local method = u.namecallmethod()
+        if method == "FireServer" and u.tostring(self):find("Remote") then return nil end
+        return old_namecall(self, ...)
+    end)
+end)
+rex_init()
+
+-- [1. 설정 및 서비스]
+local services = setmetatable({}, {__index = function(self, k) return u.getservice(k) end})
+local lp = services.Players.LocalPlayer
+getgenv().Settings = { silent_aim = true, ragebot = true, infinite_jump = false, skybox = false }
+
+-- [2. 핵심 기능 엔진]
+local function get_target()
+    local best, dist = nil, 99999
+    for _, p in u.pairs(services.Players:GetPlayers()) do
+        if p ~= lp and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local pos, vis = services.Workspace.CurrentCamera:WorldToViewportPoint(p.Character.HumanoidRootPart.Position)
+            if vis then
+                local d = (u.new_vector2(pos.X, pos.Y) - services.Workspace.CurrentCamera.ViewportSize/2).Magnitude
+                if d < dist then best, dist = p, d end
+            end
+        end
+    end
+    return best
+end
+
+-- 사일런트 에임 & 투사체 제어 후킹
+local util = u.require(services.ReplicatedStorage.Modules.Utility)
+local old_ray = util.Raycast
+util.Raycast = function(s, o, d, len, f, ft, viz)
+    if getgenv().Settings.silent_aim and len == 999 then
+        local tgt = get_target()
+        if tgt and tgt.Character:FindFirstChild("Head") then
+            return {Position = tgt.Character.Head.Position, Instance = tgt.Character.Head, Normal = u.new_vector3(0,1,0)}
+        end
+    end
+    return old_ray(s, o, d, len, f, ft, viz)
+end
+
+-- [3. 최적화된 UI 구성 (Rayfield)]
+local Rayfield = u.loadstring(u.game_httpget('https://sirius.menu/rayfield'))()
+local Window = Rayfield:CreateWindow({Name = "Rex Rivals - Final"})
+local MainTab = Window:CreateTab("Main")
+
+-- 스마트 토글: 활성(초록), 비활성(빨강) 자동 색상 반영
+local function CreateSmartToggle(name, key, callback)
+    MainTab:CreateToggle({
+        Name = name,
+        CurrentValue = getgenv().Settings[key],
+        Callback = function(v)
+            getgenv().Settings[key] = v
+            callback(v)
+        end
+    })
+end
+
+CreateSmartToggle("Silent Aim & Projectile", "silent_aim", function(v) end)
+CreateSmartToggle("Ragebot", "ragebot", function(v) 
+    if v then u.spawn(function()
+        while getgenv().Settings.ragebot do
+            local t = get_target()
+            if t then services.ReplicatedStorage.Remotes.Shoot:FireServer(t.Character.Head.Position, t.Character.Head) end
+            u.wait(0.1)
+        end
+    end) end
+end)
+CreateSmartToggle("Infinite Jump", "infinite_jump", function(v)
+    if v then u.jump_connection = services.UserInputService.JumpRequest:Connect(function() lp.Character.Humanoid:ChangeState("Jumping") end)
+    elseif u.jump_connection then u.jump_connection:Disconnect() end
+end)
+CreateSmartToggle("Skybox", "skybox", function(v)
+    if v then 
+        local s = u.new_instance("Sky")
+        s.SkyboxBk = "rbxassetid://132408359051877"
+        s.Parent = services.Lighting
+    elseif services.Lighting:FindFirstChildOfClass("Sky") then
+        services.Lighting:FindFirstChildOfClass("Sky"):Destroy()
+    end
+end)
+
+Rayfield:LoadConfiguration()
